@@ -10,3 +10,7 @@ No font files are included. The page uses system fonts: Helvetica Neue (falls ba
 
 ## Album art
 Album covers are loaded at run time from the music app (Spotify's artwork links, Apple Music's artwork, or Windows' media controls) and are never stored in this repository.
+
+## App icon
+
+`icon/`, `macos/AppIcon.icns` and `windows/app.ico` are made from the app's own turntable images (the record and tonearm), like the rest of the artwork. The macOS icon follows Apple's grid (824 px rounded square in a 1024 canvas); the Windows icon holds 16 to 256 px sizes.

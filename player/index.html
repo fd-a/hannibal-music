@@ -25,6 +25,11 @@
     text-shadow: 0 -0.3px 0 rgba(0,0,0,0.75), 0 0.3px 0 rgba(255,255,255,0.08); transform-origin: 0 100%; }
   /* motion-blurred copy of the cover, built once per cover; fades in with the platter speed, softer contrast while spinning */
   #labelBlur { position: absolute; border-radius: 50%; pointer-events: none; opacity: 0; filter: grayscale(1) contrast(0.9) brightness(0.92); }
+  /* Album art: Color (default) or Black & white */
+  #stage.color #label { filter: contrast(1.02) saturate(1.04) brightness(0.96); }
+  #stage.color #labelBlur { filter: contrast(0.94) saturate(1.02) brightness(0.96); }
+  /* Windows uses a colour-key window that cannot show soft see-through shadows, so the outer shadow is left out there */
+  body.win #base { filter: none; }
   /* move mode (right-click › Move): drag anywhere to move the player */
   #stage.moving { cursor: grab; }
   #stage.moving::after { content: "Drag to move"; position: absolute; inset: 0; border: 1px dashed rgba(255,255,255,0.45); border-radius: 6px;
@@ -87,7 +92,8 @@
   const stage = $("stage"), place = (el, x, y, w, h) => Object.assign(el.style, { left: x + "px", top: y + "px", width: w + "px", height: h + "px" });
 
   function layout() {
-    Object.assign(stage.style, { width: cfg.STAGE[0] + "px", height: cfg.STAGE[1] + "px" });
+    const pad = document.body.classList.contains("win") ? 0 : (cfg.PAD || 0);
+    Object.assign(stage.style, { left: pad + "px", top: pad + "px", width: cfg.STAGE[0] + "px", height: cfg.STAGE[1] + "px" });
     place($("base"), 0, 0, cfg.BASE_SIZE[0], cfg.BASE_SIZE[1]);
     const [cx, cy] = cfg.PLATTER_CENTER, s = cfg.RECORD_IMG, lr = cfg.LABEL_R + 0.4;
     place($("record"), cx - s / 2, cy - s / 2, s, s);
@@ -110,7 +116,12 @@
     drawKnob();
     place($("engraveHit"), cfg.ENGRAVE.x - 4, cfg.ENGRAVE.baseline - 9, cfg.ENGRAVE.maxW + 8, 12);
     setEngraving(window.VP_ENGRAVING == null ? "HANNIBAL MUSIC" : window.VP_ENGRAVING);
+    setArtMode(window.VP_ART_MODE);
   }
+
+  // album art: "color" (default) or "bw"; switched live from the right-click menu
+  function setArtMode(m) { stage.classList.toggle("color", m !== "bw"); }
+  window.setArtMode = setArtMode;
 
   // engraving on the plate: shown as plain text only (textContent, never HTML), control characters removed,
   // at most 24 characters (Arabic, English, numbers...), empty = nothing shown, shrunk to fit the plate
@@ -333,6 +344,7 @@
     setInterval(() => { out.textContent = `PLATTER_CENTER ${cfg.PLATTER_CENTER}\nARM_PIVOT ${cfg.ARM_PIVOT}\narm ${arm.angle.toFixed(2)}°  r ${ph.radiusAt(arm.angle).toFixed(1)}\nstart r ${ph.rStart.toFixed(1)}  end r ${ph.rEnd.toFixed(1)}`; }, 200);
   }
 
+  if (window.VP_PLATFORM === "windows") document.body.classList.add("win");
   layout(); window.update("none\u001fstopped"); kick();
 })();
 </script>

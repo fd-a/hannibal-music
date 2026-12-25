@@ -12,7 +12,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     // bundled files (player page + now-playing script) live in the app's Resources folder
     let res = Bundle.main.resourceURL!
     // optional settings: ~/Library/Application Support/Hannibal Music/settings.json
-    //   {"left": 16, "top": 40, "engraving": "YOUR NAME"}
+    //   {"left": 16, "top": 40, "engraving": "YOUR NAME", "albumArt": "color" | "bw"}
     let support = URL(fileURLWithPath: NSHomeDirectory() + "/Library/Application Support/Hannibal Music")
     // Apple Music artwork is cached here
     let cache = URL(fileURLWithPath: NSHomeDirectory() + "/Library/Caches/HannibalMusic")
@@ -25,8 +25,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     // position on screen, in points from the top-left corner; window.json can override it without a rebuild
     var left: CGFloat = 16, top: CGFloat = 40
     var engraving: String? = nil    // nil = default text; "" = nothing engraved
+    var artMode = "color"           // album art: "color" (default) or "bw"
+    var moving = false
     var settingsURL: URL { support.appendingPathComponent("settings.json") }
     let w: CGFloat = 360, h: CGFloat = 301
+    // empty margin around the turntable (same as PAD in config.js) so its soft shadow is never cut at the window edge.
+    // left/top in settings.json stay the turntable's own corner; clicks pass through everywhere outside hitBox.
+    let pad: CGFloat = 20
+    let hitBox = NSRect(x: 0, y: 0, width: 344, height: 294)   // chassis + caption, from the turntable's top-left corner
 
     func applicationDidFinishLaunching(_ note: Notification) {
         try? FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
@@ -35,15 +41,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             if let l = (j["left"] as? NSNumber)?.doubleValue { left = CGFloat(l) }
             if let t = (j["top"] as? NSNumber)?.doubleValue { top = CGFloat(t) }
             if let e = j["engraving"] as? String { engraving = Self.clean(e) }
+            if let a = j["albumArt"] as? String, a == "bw" { artMode = "bw" }
         }
         let scr = NSScreen.screens.first?.frame ?? NSRect(x: 0, y: 0, width: 1470, height: 956)
-        let rect = NSRect(x: scr.minX + left, y: scr.maxY - top - h, width: w, height: h)
+        let rect = NSRect(x: scr.minX + left - pad, y: scr.maxY - top - h - pad, width: w + 2 * pad, height: h + 2 * pad)
         win = NSWindow(contentRect: rect, styleMask: [.borderless], backing: .buffered, defer: false)
         win.isOpaque = false
         win.backgroundColor = .clear
         win.hasShadow = false
         win.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopIconWindow)) + 1)
         win.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenNone]
+        win.acceptsMouseMovedEvents = true
+        win.ignoresMouseEvents = true
 
         let cfg = WKWebViewConfiguration()
         cfg.userContentController.add(self, name: "cmd")
@@ -51,12 +60,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             // passed as a JSON string and shown with textContent, so any text is safe
             cfg.userContentController.addUserScript(WKUserScript(source: "window.VP_ENGRAVING = \(js)[0];", injectionTime: .atDocumentStart, forMainFrameOnly: true))
         }
-        web = ClickWebView(frame: NSRect(x: 0, y: 0, width: w, height: h), configuration: cfg)
+        cfg.userContentController.addUserScript(WKUserScript(source: "window.VP_ART_MODE = \"\(artMode == "bw" ? "bw" : "color")\";", injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        web = ClickWebView(frame: NSRect(x: 0, y: 0, width: w + 2 * pad, height: h + 2 * pad), configuration: cfg)
         web.setValue(false, forKey: "drawsBackground")
         let page = res.appendingPathComponent("VinylPlayer")
         web.loadFileURL(page.appendingPathComponent("index.html"), allowingReadAccessTo: page)
         win.contentView = web
         win.orderFrontRegardless()
+        // clicks: only the turntable itself takes them; the shadow margin lets them through to the desktop.
+        // Event-driven (no timer): a few comparisons per mouse move, and the window flag changes only at the edge.
+        NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged, .rightMouseDown, .leftMouseDown]) { [weak self] _ in self?.updateHit() }
+        NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .mouseExited]) { [weak self] e in self?.updateHit(); return e }
+        updateHit()
 
         for name in ["com.spotify.client.PlaybackStateChanged", "com.apple.Music.playerInfo"] {
             DistributedNotificationCenter.default().addObserver(forName: Notification.Name(name), object: nil, queue: .main) { [weak self] _ in
@@ -117,7 +132,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             guard dx.isFinite, dy.isFinite, abs(dx) < 4000, abs(dy) < 4000 else { return }
             var f = win.frame; f.origin.x += CGFloat(dx); f.origin.y -= CGFloat(dy); win.setFrameOrigin(f.origin); return
         }
-        if cmd == "moveend" { savePosition(); return }
+        if cmd == "moveend" { moving = false; savePosition(); updateHit(); return }
         let app = (body["app"] as? String) == "music" ? "Music" : "Spotify"
         let action: String
         switch cmd {
@@ -153,6 +168,12 @@ extension AppDelegate {
         let m = NSMenu()
         m.addItem(withTitle: "Move", action: #selector(startMove), keyEquivalent: "").target = self
         m.addItem(withTitle: "Edit engraving…", action: #selector(editEngravingItem), keyEquivalent: "").target = self
+        let art = NSMenu()
+        for (title, mode) in [("Color", "color"), ("Black & white", "bw")] {
+            let it = art.addItem(withTitle: title, action: #selector(setArt(_:)), keyEquivalent: "")
+            it.target = self; it.representedObject = mode; it.state = artMode == mode ? .on : .off
+        }
+        m.addItem(withTitle: "Album art", action: nil, keyEquivalent: "").submenu = art
         let login = m.addItem(withTitle: "Start at login", action: #selector(toggleLogin), keyEquivalent: "")
         login.target = self; login.state = SMAppService.mainApp.status == .enabled ? .on : .off
         m.addItem(.separator())
@@ -160,7 +181,20 @@ extension AppDelegate {
         NSApp.activate(ignoringOtherApps: true)
         m.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
     }
-    @objc func startMove() { web.evaluateJavaScript("window.setMoveMode && window.setMoveMode(true)", completionHandler: nil) }
+    @objc func startMove() { moving = true; updateHit(); web.evaluateJavaScript("window.setMoveMode && window.setMoveMode(true)", completionHandler: nil) }
+    @objc func setArt(_ sender: NSMenuItem) {
+        artMode = (sender.representedObject as? String) == "bw" ? "bw" : "color"
+        writeSettings(["albumArt": artMode])
+        web.evaluateJavaScript("window.setArtMode && window.setArtMode(\"\(artMode)\")", completionHandler: nil)
+    }
+    // take clicks only while the mouse is over the turntable or its caption (or while moving it)
+    func updateHit() {
+        guard let win = win else { return }
+        let p = NSEvent.mouseLocation, f = win.frame
+        let x = p.x - f.minX - pad, y = f.maxY - p.y - pad          // from the turntable's top-left corner
+        let inside = moving || hitBox.contains(NSPoint(x: x, y: y))
+        if win.ignoresMouseEvents == inside { win.ignoresMouseEvents = !inside }
+    }
     @objc func editEngravingItem() { editEngraving() }
     @objc func quit() { NSApp.terminate(nil) }
     @objc func toggleLogin() {
@@ -176,7 +210,7 @@ extension AppDelegate {
     // after a move: remember where the player is (points from the screen's top-left corner)
     func savePosition() {
         let scr = NSScreen.screens.first?.frame ?? NSRect(x: 0, y: 0, width: 1470, height: 956)
-        left = win.frame.minX - scr.minX; top = scr.maxY - win.frame.maxY
+        left = win.frame.minX + pad - scr.minX; top = scr.maxY - win.frame.maxY + pad
         writeSettings(["left": Double(left), "top": Double(top)])
     }
     func writeSettings(_ changes: [String: Any]) {

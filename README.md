@@ -21,7 +21,7 @@ Press start and the tonearm lifts, swings over and drops onto the record before 
 - **Tonearm**: it follows the song across the record. Drag it to any spot to jump there, or drop it on its rest to stop.
 - **Volume**: the pitch slider on the right sets the player's volume.
 - **Previous / next**: move the pointer over the turntable and arrows appear under the title.
-- **Album art**: the current cover is printed on the record label.
+- **Album art**: the current cover is printed on the record label, in color or in black & white (right-click menu).
 - **33 / 45**: switch the platter speed. Visual only.
 
 The turntable sits just above the wallpaper, under your windows. Its window is only as big as the turntable, so clicks everywhere else reach the desktop as usual.
@@ -58,6 +58,7 @@ When nothing is playing it uses 0% CPU. Memory: about 19 MB for the app plus the
 Right-click the turntable (on Mac and Windows):
 
 - **Move**: drag the turntable anywhere on the screen. It stays there, even after a restart.
+- **Album art**: choose **Color** (default) or **Black & white** for the cover on the record. It changes right away and is remembered.
 - **Edit engraving…**: put your own text on the plate (up to 24 characters, Arabic and English). Leave it empty to show nothing. You can also double-click the engraving.
 - **Start at login**: open Hannibal Music automatically when you log in. Click again to turn it off.
 - **Quit Hannibal Music**: close it.

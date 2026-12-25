@@ -4,7 +4,9 @@ window.VP_CONFIG = {
   CALIBRATION_MODE: false,          // true = draggable cross-hairs for PLATTER_CENTER and ARM_PIVOT with live read-outs
 
   BASE_SIZE: [344, 267.18],         // chassis as drawn
-  STAGE: [360, 301],                // window: chassis + room for its shadow and the caption
+  STAGE: [360, 301],                // chassis + caption area
+  PAD: 20,                          // empty margin around the stage so the soft shadow is never cut at the window edge (macOS);
+                                    // the app lets clicks through everywhere outside the chassis and caption
   PLATTER_CENTER: [136.38, 133.78],
   STROBE_R: 125.5,
   STROBE_LAMP: [34.88, 205.95],     // neon lamp under the strobe dots; glows only while the platter turns

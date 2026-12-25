@@ -32,6 +32,7 @@ sealed class PlayerForm : Form
     GlobalSystemMediaTransportControlsSession? session;
     string lastArtKey = "", lastArt = "";
     string? engraving;
+    string artMode = "color";   // album art: "color" (default) or "bw"
     bool ready;
 
     public PlayerForm()
@@ -44,7 +45,7 @@ sealed class PlayerForm : Form
         TopMost = false;
         Text = "Hannibal Music";
 
-        // optional settings: %APPDATA%\Hannibal Music\settings.json  {"left": 16, "top": 16, "engraving": "YOUR NAME"}
+        // optional settings: %APPDATA%\Hannibal Music\settings.json  {"left": 16, "top": 16, "engraving": "YOUR NAME", "albumArt": "color" | "bw"}
         double left = 16, top = 16;
         try
         {
@@ -56,6 +57,8 @@ sealed class PlayerForm : Form
                 if (j.RootElement.TryGetProperty("top", out var t) && t.TryGetDouble(out var tv)) top = tv;
                 if (j.RootElement.TryGetProperty("engraving", out var en) && en.ValueKind == JsonValueKind.String)
                     engraving = Clean(en.GetString() ?? "");
+                if (j.RootElement.TryGetProperty("albumArt", out var am) && am.ValueKind == JsonValueKind.String && am.GetString() == "bw")
+                    artMode = "bw";
             }
         }
         catch { /* keep defaults */ }
@@ -117,6 +120,7 @@ sealed class PlayerForm : Form
         // the page talks to the app the same way it does on macOS (window.webkit.messageHandlers.cmd)
         await cw.AddScriptToExecuteOnDocumentCreatedAsync(
             "window.webkit={messageHandlers:{cmd:{postMessage:function(m){window.chrome.webview.postMessage(m);}}}};");
+        await cw.AddScriptToExecuteOnDocumentCreatedAsync("window.VP_PLATFORM = \"windows\"; window.VP_ART_MODE = \"" + (artMode == "bw" ? "bw" : "color") + "\";");
         if (engraving != null)   // passed as a JSON string and shown with textContent, so any text is safe
             await cw.AddScriptToExecuteOnDocumentCreatedAsync("window.VP_ENGRAVING = " + JsonSerializer.Serialize(engraving) + ";");
         cw.SetVirtualHostNameToFolderMapping("player.hannibal", Path.Combine(AppContext.BaseDirectory, "VinylPlayer"), CoreWebView2HostResourceAccessKind.Deny);
@@ -245,6 +249,14 @@ sealed class PlayerForm : Form
         var m = new ContextMenuStrip();
         m.Items.Add("Move", null, (_, _) => _ = web.CoreWebView2.ExecuteScriptAsync("window.setMoveMode && window.setMoveMode(true)"));
         m.Items.Add("Edit engraving…", null, (_, _) => EditEngraving());
+        var art = new ToolStripMenuItem("Album art");
+        foreach (var (title, mode) in new[] { ("Color", "color"), ("Black & white", "bw") })
+        {
+            var it = new ToolStripMenuItem(title) { Checked = artMode == mode };
+            it.Click += (_, _) => SetArtMode(mode);
+            art.DropDownItems.Add(it);
+        }
+        m.Items.Add(art);
         var login = new ToolStripMenuItem("Start at login") { Checked = StartsAtLogin() };
         login.Click += (_, _) => { try { SetStartAtLogin(!StartsAtLogin()); } catch { } };
         m.Items.Add(login);
@@ -260,6 +272,13 @@ sealed class PlayerForm : Form
         float sc = DeviceDpi / 96f; var wa = Screen.FromControl(this).WorkingArea;
         WriteSettings(new() { ["left"] = Math.Round((Left - wa.Left) / sc, 1), ["top"] = Math.Round((Top - wa.Top) / sc, 1) });
     }
+    void SetArtMode(string mode)
+    {
+        artMode = mode == "bw" ? "bw" : "color";
+        WriteSettings(new() { ["albumArt"] = artMode });
+        _ = web.CoreWebView2.ExecuteScriptAsync("window.setArtMode && window.setArtMode(\"" + artMode + "\")");
+    }
+
     static void WriteSettings(Dictionary<string, object?> changes)
     {
         try

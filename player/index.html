@@ -23,6 +23,13 @@
   #engrave { position: absolute; white-space: pre; pointer-events: none; text-transform: uppercase;
     font: 500 5.8px/5.8px "Helvetica Neue", Helvetica, Arial, "Geeza Pro", "Segoe UI", sans-serif; letter-spacing: 0.07em; color: #c9c9c9;
     text-shadow: 0 -0.3px 0 rgba(0,0,0,0.75), 0 0.3px 0 rgba(255,255,255,0.08); transform-origin: 0 100%; }
+  /* motion-blurred copy of the cover, built once per cover; fades in with the platter speed, softer contrast while spinning */
+  #labelBlur { position: absolute; border-radius: 50%; pointer-events: none; opacity: 0; filter: grayscale(1) contrast(0.9) brightness(0.92); }
+  /* move mode (right-click › Move): drag anywhere to move the player */
+  #stage.moving { cursor: grab; }
+  #stage.moving::after { content: "Drag to move"; position: absolute; inset: 0; border: 1px dashed rgba(255,255,255,0.45); border-radius: 6px;
+    display: flex; align-items: center; justify-content: center; font: 600 12px -apple-system, "Segoe UI", sans-serif; color: rgba(255,255,255,0.85);
+    background: rgba(0,0,0,0.35); letter-spacing: 0.3px; pointer-events: none; }
   @keyframes vpSpin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
   #lamp { position: absolute; width: 22px; height: 22px; margin: -11px 0 0 -11px; border-radius: 50%; pointer-events: none; opacity: 0;
     background: radial-gradient(circle, rgba(255,205,175,0.72) 0, rgba(255,180,145,0.3) 32%, rgba(255,160,120,0) 70%); mix-blend-mode: plus-lighter; }
@@ -54,7 +61,7 @@
   <div id="lamp"></div>
   <div id="recShadow" class="abs"></div>
   <div id="record">
-    <div id="spin"><img src="assets/vinyl.png"><div id="label"></div></div>
+    <div id="spin"><img src="assets/vinyl.png"><div id="label"></div><canvas id="labelBlur"></canvas></div>
     <img id="shade" src="assets/vinyl_shade.png" style="left:0;top:0;width:100%;height:100%">
     <img id="light" src="assets/vinyl_light.png" style="left:0;top:0;width:100%;height:100%">
     <div id="spindle"></div>
@@ -86,6 +93,7 @@
     place($("record"), cx - s / 2, cy - s / 2, s, s);
     place($("recShadow"), cx - cfg.RECORD_R + 0.3, cy - cfg.RECORD_R + 0.3, 2 * cfg.RECORD_R - 0.6, 2 * cfg.RECORD_R - 0.6);
     place($("label"), s / 2 - lr, s / 2 - lr, 2 * lr, 2 * lr);
+    place($("labelBlur"), s / 2 - lr, s / 2 - lr, 2 * lr, 2 * lr); labelPx = Math.round(2 * lr * 2);
     place($("spindle"), s / 2 - 2.75, s / 2 - 2.75, 5.5, 5.5);
     place($("armWrap"), 0, 0, cfg.STAGE[0], cfg.STAGE[1]);
     if (cfg.STROBE_LAMP) { $("lamp").style.left = cfg.STROBE_LAMP[0] + "px"; $("lamp").style.top = cfg.STROBE_LAMP[1] + "px"; }
@@ -137,6 +145,7 @@
       // only accept real image links (https or an inline image), never anything that could break out of the CSS url()
       const safe = /^(https:\/\/[^\s"'()\\]+|data:image\/(jpeg|png);base64,[A-Za-z0-9+\/=]+)$/.test(s.art);
       $("label").style.backgroundImage = safe ? `url("${s.art}")` : "none";
+      buildBlur(safe ? s.art : "");
     }
     if (s.vol !== null && performance.now() > volHoldUntil && !(drag && drag.kind === "fader")) { vol = s.vol; drawKnob(); }
     if (intent === "play" && st.playing) intent = null;
@@ -160,9 +169,32 @@
     const sh = `drop-shadow(${(2 + 5 * L).toFixed(1)}px ${(4 + 8 * L).toFixed(1)}px ${(3 + 5 * L).toFixed(1)}px rgba(0,0,0,${(0.5 - 0.15 * L).toFixed(2)})) drop-shadow(0.4px 0.9px 0.7px rgba(0,0,0,${(0.45 * (1 - L)).toFixed(2)}))`;
     if (sh !== lastShadow) { $("armWrap").style.filter = sh; lastShadow = sh; }
   }
+  // ---------------- cover motion blur ----------------
+  // built once per cover: the cover drawn several times across a small arc (COVER_BLUR_DEG) and averaged
+  let labelPx = 0, lastBlur = -1, blurFor = "";
+  function buildBlur(src) {
+    const c = $("labelBlur"), deg = cfg.COVER_BLUR_DEG || 0; blurFor = src;
+    if (!src || deg <= 0 || !labelPx) { c.width = c.height = 1; c.getContext("2d").clearRect(0, 0, 1, 1); return; }
+    const img = new Image();
+    img.onload = () => {
+      if (blurFor !== src) return;                       // a newer cover arrived meanwhile
+      const n = labelPx, k = c.getContext("2d"), side = Math.min(img.naturalWidth, img.naturalHeight);
+      const sx = (img.naturalWidth - side) / 2, sy = (img.naturalHeight - side) / 2, N = 9;
+      c.width = c.height = n; k.clearRect(0, 0, n, n);
+      for (let i = 0; i < N; i++) {                       // running average of N rotated copies
+        const a = (i / (N - 1) - 0.5) * deg * Math.PI / 180;
+        k.save(); k.globalAlpha = 1 / (i + 1); k.translate(n / 2, n / 2); k.rotate(a);
+        k.drawImage(img, sx, sy, side, side, -n / 2, -n / 2, n, n); k.restore();
+      }
+      lastBlur = -1; drawLamp();
+    };
+    img.src = src;
+  }
   function drawLamp() {
     const v = Math.round(ph.clamp(platter.omega / cfg.RPM_33, 0, 1) * 50) / 50;
     if (v !== lastLamp) { $("lamp").style.opacity = v; lastLamp = v; }
+    const b = cfg.COVER_BLUR_DEG > 0 ? v : 0;            // blurred, softer cover while spinning; sharp again as it stops
+    if (b !== lastBlur) { $("labelBlur").style.opacity = b; lastBlur = b; }
   }
   function enterCruise() {
     const el = $("spin"), period = 360 / rpm, a0 = ((platter.angle % 360) + 360) % 360;
@@ -236,7 +268,13 @@
     $("scrub").classList.toggle("on", ph.overGrooves(arm.angle));
   }
 
+  // ---------------- right-click menu and move mode ----------------
+  stage.addEventListener("contextmenu", (e) => { e.preventDefault(); if (!moving) sp.menu(); });
+  let moving = false, moveFrom = null;
+  window.setMoveMode = (on) => { moving = !!on; stage.classList.toggle("moving", moving); };
   stage.addEventListener("pointerdown", (e) => {
+    if (moving) { e.preventDefault(); moveFrom = [e.screenX, e.screenY]; try { stage.setPointerCapture(e.pointerId); } catch (_) {} return; }
+    if (e.button !== 0) return;
     if (e.target.closest("#caption") || e.target.classList.contains("cal")) return;
     const p = pt(e), F = cfg.FADER, ky = parseFloat($("knob").style.top);
     if (inRect(p, F.x - F.knobW / 2, ky, F.knobW, F.knobH, 4)) { drag = { kind: "fader", dy: p[1] - (ky + F.knobH / 2) }; }
@@ -249,6 +287,7 @@
     stage.setPointerCapture(e.pointerId); kick();
   });
   stage.addEventListener("pointermove", (e) => {
+    if (moving) { if (moveFrom) { const dx = e.screenX - moveFrom[0], dy = e.screenY - moveFrom[1]; if (dx || dy) { sp.moveBy(dx, dy); moveFrom = [e.screenX, e.screenY]; } } return; }
     if (!drag) return; const p = pt(e);
     if (drag.kind === "arm") { arm.angle = ph.clamp(angleAt(p) - drag.off, cfg.REST_ANGLE, cfg.END_ANGLE + 2); drawArc(); }
     else if (drag.kind === "fader") {
@@ -270,7 +309,8 @@
     }
     kick();
   }
-  stage.addEventListener("pointerup", release); stage.addEventListener("pointercancel", release);
+  stage.addEventListener("pointerup", (e) => { if (moving) { if (moveFrom) { moveFrom = null; window.setMoveMode(false); sp.moveEnd(); } return; } release(e); });
+  stage.addEventListener("pointercancel", release);
   // prev/next show while the pointer moves over the deck and fade 2.5 s after it stops or leaves
   // (a desktop-level window doesn't always get the "mouse left" event, so :hover could stick)
   let navTimer = 0;

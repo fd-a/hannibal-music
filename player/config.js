@@ -20,6 +20,7 @@ window.VP_CONFIG = {
   END_ANGLE: 12.5,                  // stylus at the run-out groove (r ≈ 60 mm)
   HOLD_CUE_ON_PAUSE: false,         // true = on pause the arm only lifts and hovers over its groove
 
+  COVER_BLUR_DEG: 3.5,              // motion blur of the spinning cover, in degrees along the spin (0 = off)
   RPM_33: 200, RPM_45: 270,         // degrees per second (33⅓ rpm = 1.8 s per turn)
   INERTIA: {
     torque: 520,                    // deg/s² once the motor is at full torque

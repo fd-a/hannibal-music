@@ -2,6 +2,7 @@
 // Its window is only as big as the player, so clicks anywhere else still reach the desktop and widgets.
 import Cocoa
 import WebKit
+import ServiceManagement
 
 final class ClickWebView: WKWebView {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
@@ -110,6 +111,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     func userContentController(_ ucc: WKUserContentController, didReceive message: WKScriptMessage) {
         guard let body = message.body as? [String: Any], let cmd = body["cmd"] as? String else { return }
         if cmd == "engrave" { editEngraving(); return }
+        if cmd == "menu" { showMenu(); return }
+        if cmd == "moveby" {   // move mode: the page sends how far the mouse moved, in points (y grows downward)
+            let dx = (body["value"] as? NSNumber)?.doubleValue ?? 0, dy = (body["value2"] as? NSNumber)?.doubleValue ?? 0
+            guard dx.isFinite, dy.isFinite, abs(dx) < 4000, abs(dy) < 4000 else { return }
+            var f = win.frame; f.origin.x += CGFloat(dx); f.origin.y -= CGFloat(dy); win.setFrameOrigin(f.origin); return
+        }
+        if cmd == "moveend" { savePosition(); return }
         let app = (body["app"] as? String) == "music" ? "Music" : "Spotify"
         let action: String
         switch cmd {
@@ -140,6 +148,44 @@ extension AppDelegate {
         return String(String(String.UnicodeScalarView(kept)).trimmingCharacters(in: .whitespacesAndNewlines).prefix(24))
     }
 
+    // ---------- right-click menu ----------
+    func showMenu() {
+        let m = NSMenu()
+        m.addItem(withTitle: "Move", action: #selector(startMove), keyEquivalent: "").target = self
+        m.addItem(withTitle: "Edit engraving…", action: #selector(editEngravingItem), keyEquivalent: "").target = self
+        let login = m.addItem(withTitle: "Start at login", action: #selector(toggleLogin), keyEquivalent: "")
+        login.target = self; login.state = SMAppService.mainApp.status == .enabled ? .on : .off
+        m.addItem(.separator())
+        m.addItem(withTitle: "Quit Hannibal Music", action: #selector(quit), keyEquivalent: "").target = self
+        NSApp.activate(ignoringOtherApps: true)
+        m.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+    }
+    @objc func startMove() { web.evaluateJavaScript("window.setMoveMode && window.setMoveMode(true)", completionHandler: nil) }
+    @objc func editEngravingItem() { editEngraving() }
+    @objc func quit() { NSApp.terminate(nil) }
+    @objc func toggleLogin() {
+        do {
+            if SMAppService.mainApp.status == .enabled { try SMAppService.mainApp.unregister() } else { try SMAppService.mainApp.register() }
+        } catch {
+            let a = NSAlert(); a.messageText = "Start at login"
+            a.informativeText = "macOS did not allow it: \(error.localizedDescription)\nYou can add Hannibal Music in System Settings › General › Login Items."
+            NSApp.activate(ignoringOtherApps: true); a.runModal()
+        }
+    }
+
+    // after a move: remember where the player is (points from the screen's top-left corner)
+    func savePosition() {
+        let scr = NSScreen.screens.first?.frame ?? NSRect(x: 0, y: 0, width: 1470, height: 956)
+        left = win.frame.minX - scr.minX; top = scr.maxY - win.frame.maxY
+        writeSettings(["left": Double(left), "top": Double(top)])
+    }
+    func writeSettings(_ changes: [String: Any]) {
+        var j = ((try? JSONSerialization.jsonObject(with: Data(contentsOf: settingsURL))) as? [String: Any]) ?? [:]
+        for (k, v) in changes { j[k] = v }
+        try? FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
+        if let d = try? JSONSerialization.data(withJSONObject: j, options: [.prettyPrinted]) { try? d.write(to: settingsURL, options: .atomic) }
+    }
+
     // double-click on the engraving: a small text box, saved to settings.json so it survives restarts
     func editEngraving() {
         let alert = NSAlert()
@@ -156,10 +202,7 @@ extension AppDelegate {
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         let text = Self.clean(field.stringValue)
         engraving = text
-        var j = ((try? JSONSerialization.jsonObject(with: Data(contentsOf: settingsURL))) as? [String: Any]) ?? [:]
-        j["engraving"] = text
-        try? FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
-        if let d = try? JSONSerialization.data(withJSONObject: j, options: [.prettyPrinted]) { try? d.write(to: settingsURL, options: .atomic) }
+        writeSettings(["engraving": text])
         if let d = try? JSONSerialization.data(withJSONObject: [text]), let js = String(data: d, encoding: .utf8) {
             web.evaluateJavaScript("window.setEngraving && window.setEngraving(\(js)[0])", completionHandler: nil)
         }

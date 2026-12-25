@@ -228,6 +228,53 @@ sealed class PlayerForm : Form
         return sb.ToString();
     }
 
+    // ---------- right-click menu ----------
+    const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run", RunName = "Hannibal Music";
+    static bool StartsAtLogin()
+    {
+        using var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(RunKey);
+        return k?.GetValue(RunName) is string;
+    }
+    static void SetStartAtLogin(bool on)
+    {
+        using var k = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(RunKey);
+        if (on) k.SetValue(RunName, "\"" + Environment.ProcessPath + "\""); else k.DeleteValue(RunName, false);
+    }
+    void ShowMenu()
+    {
+        var m = new ContextMenuStrip();
+        m.Items.Add("Move", null, (_, _) => _ = web.CoreWebView2.ExecuteScriptAsync("window.setMoveMode && window.setMoveMode(true)"));
+        m.Items.Add("Edit engraving…", null, (_, _) => EditEngraving());
+        var login = new ToolStripMenuItem("Start at login") { Checked = StartsAtLogin() };
+        login.Click += (_, _) => { try { SetStartAtLogin(!StartsAtLogin()); } catch { } };
+        m.Items.Add(login);
+        m.Items.Add(new ToolStripSeparator());
+        m.Items.Add("Quit Hannibal Music", null, (_, _) => Application.Exit());
+        m.Closed += (_, _) => BeginInvoke(() => m.Dispose());
+        m.Show(Cursor.Position);
+    }
+
+    // after a move: remember where the player is (logical pixels from the work area's top-left corner)
+    void SavePosition()
+    {
+        float sc = DeviceDpi / 96f; var wa = Screen.FromControl(this).WorkingArea;
+        WriteSettings(new() { ["left"] = Math.Round((Left - wa.Left) / sc, 1), ["top"] = Math.Round((Top - wa.Top) / sc, 1) });
+    }
+    static void WriteSettings(Dictionary<string, object?> changes)
+    {
+        try
+        {
+            var map = new Dictionary<string, object?>();
+            if (File.Exists(SettingsPath))
+                foreach (var p in JsonDocument.Parse(File.ReadAllText(SettingsPath)).RootElement.EnumerateObject())
+                    map[p.Name] = p.Value.Clone();
+            foreach (var c in changes) map[c.Key] = c.Value;
+            Directory.CreateDirectory(Path.GetDirectoryName(SettingsPath)!);
+            File.WriteAllText(SettingsPath, JsonSerializer.Serialize(map, new JsonSerializerOptions { WriteIndented = true }));
+        }
+        catch { /* keep running even if the file can't be written */ }
+    }
+
     static string SettingsPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Hannibal Music", "settings.json");
 
     // double-click on the engraving: a small text box, saved to settings.json so it survives restarts
@@ -244,17 +291,7 @@ sealed class PlayerForm : Form
         if (dlg.ShowDialog() != DialogResult.OK) return;
         var text = Clean(box.Text);
         engraving = text;
-        try
-        {
-            var map = new Dictionary<string, object?>();
-            if (File.Exists(SettingsPath))
-                foreach (var p in JsonDocument.Parse(File.ReadAllText(SettingsPath)).RootElement.EnumerateObject())
-                    map[p.Name] = p.Value.Clone();
-            map["engraving"] = text;
-            Directory.CreateDirectory(Path.GetDirectoryName(SettingsPath)!);
-            File.WriteAllText(SettingsPath, JsonSerializer.Serialize(map, new JsonSerializerOptions { WriteIndented = true }));
-        }
-        catch { /* still shown until the app restarts */ }
+        WriteSettings(new() { ["engraving"] = text });
         _ = web.CoreWebView2.ExecuteScriptAsync("window.setEngraving && window.setEngraving(" + JsonSerializer.Serialize(text) + ")");
     }
 
@@ -269,6 +306,16 @@ sealed class PlayerForm : Form
             var cmd = j.RootElement.TryGetProperty("cmd", out var c) ? c.GetString() : null;
             double v = j.RootElement.TryGetProperty("value", out var val) && val.ValueKind == JsonValueKind.Number ? val.GetDouble() : 0;
             if (cmd == "engrave") { EditEngraving(); return; }
+            if (cmd == "menu") { ShowMenu(); return; }
+            if (cmd == "moveby")   // move mode: the page sends how far the mouse moved, in page pixels
+            {
+                double v2 = j.RootElement.TryGetProperty("value2", out var val2) && val2.ValueKind == JsonValueKind.Number ? val2.GetDouble() : 0;
+                if (!double.IsFinite(v) || !double.IsFinite(v2) || Math.Abs(v) > 4000 || Math.Abs(v2) > 4000) return;
+                float sc = DeviceDpi / 96f;
+                Location = new Point(Left + (int)Math.Round(v * sc), Top + (int)Math.Round(v2 * sc));
+                return;
+            }
+            if (cmd == "moveend") { SavePosition(); return; }
             switch (cmd)
             {
                 case "playpause": if (session != null) await session.TryTogglePlayPauseAsync(); break;

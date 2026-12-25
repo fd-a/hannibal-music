@@ -47,24 +47,20 @@ When nothing is playing it uses 0% CPU. Memory: about 19 MB for the app plus the
 
 > Why the warning? Apple notarization needs a paid Apple Developer account, which this free project does not use. The full source code is in this repository, so you can read it or build the app yourself (see *Build from source*).
 
-Start at login: System Settings › General › Login Items › add Hannibal Music. Quit: `killall HannibalMusic` in Terminal, or Activity Monitor.
 
 ### Windows 10/11 (beta)
 1. Download `Hannibal-Music-Windows-win-x64-beta.zip` (most PCs) or `…-win-arm64-beta.zip` (ARM PCs and Windows on Apple silicon virtual machines).
 2. Unzip and run `HannibalMusic.exe`. SmartScreen may warn because the app is not signed: **More info › Run anyway**.
 3. Needs the Microsoft Edge WebView2 Runtime, which Windows 11 already includes.
 
-Quit: Task Manager › Hannibal Music › End task.
 
-## Position
-By default the turntable sits in the top-left corner. To move it, create this file (position in points from the top-left of the screen) and reopen the app:
+## Right-click menu
+Right-click the turntable (on Mac and Windows):
 
-- macOS: `~/Library/Application Support/Hannibal Music/settings.json`
-- Windows: `%APPDATA%\Hannibal Music\settings.json`
-
-```json
-{ "left": 16, "top": 40, "engraving": "YOUR NAME" }
-```
+- **Move**: drag the turntable anywhere on the screen. It stays there, even after a restart.
+- **Edit engraving…**: put your own text on the plate (up to 24 characters, Arabic and English). Leave it empty to show nothing. You can also double-click the engraving.
+- **Start at login**: open Hannibal Music automatically when you log in. Click again to turn it off.
+- **Quit Hannibal Music**: close it.
 
 ## Build from source
 - macOS app (Xcode Command Line Tools): `./macos/build.sh`

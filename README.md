@@ -40,8 +40,12 @@ When nothing is playing it uses 0% CPU. Memory: about 19 MB for the app plus the
 
 ### macOS 13 or later
 1. Download `Hannibal-Music-macOS.zip` from [Releases](../../releases), unzip it and move **Hannibal Music.app** into Applications.
-2. The first time, right-click the app and choose **Open**, then confirm. The app is not notarized by Apple.
-3. When macOS asks to let Hannibal Music control Spotify or Music, click **Allow**.
+2. Double-click the app. Because Hannibal Music is not notarized by Apple, macOS stops it the first time with a message like **"Hannibal Music" Not Opened**, saying Apple could not verify it is free of malware. Click **Done** (not Move to Trash).
+3. Open **System Settings › Privacy & Security** and scroll down to the **Security** section. You will see a line saying Hannibal Music was blocked. Click **Open Anyway**, enter your Mac password, then click **Open** in the message that appears.
+4. That's it: from now on it opens normally. You only do this once, and there is no need to turn off any of your Mac's protection.
+5. When macOS asks to let Hannibal Music control Spotify or Music, click **Allow**.
+
+> Why the warning? Apple notarization needs a paid Apple Developer account, which this free project does not use. The full source code is in this repository, so you can read it or build the app yourself (see *Build from source*).
 
 Start at login: System Settings › General › Login Items › add Hannibal Music. Quit: `killall HannibalMusic` in Terminal, or Activity Monitor.
 
